@@ -1,0 +1,4 @@
+city,zone,type,sem,price_min,price_max,rent_min,rent_max
+Milano,Centro Storico,residenziale,2025S1,5300,6600,24,31
+Milano,Porta Venezia,residenziale,2025S1,4800,6100,22,29
+Roma,Centro,residenziale,2025S1,4250,5450,20,26

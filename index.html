@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="it" class="dark">
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <title>Agente Immobiliare</title>
+    <meta name="theme-color" content="#0b0f19"/>
+    <link rel="manifest" href="/manifest.json"/>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin:0; background:#0b0f19; color:#e7e9ee; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+      header { position:sticky; top:0; display:flex; justify-content:space-between; align-items:center; padding:12px; border-bottom:1px solid #223; background:#0b0f19cc; backdrop-filter:blur(6px); }
+      .container { max-width:680px; margin:0 auto; padding:12px; padding-bottom:96px; }
+      .card { background:#141a29; border:1px solid #223; border-radius:16px; padding:12px; margin-bottom:10px; }
+      .muted { color:#9aa7bd; font-size:12px; }
+      .pill { display:inline-block; border:1px solid #2a3347; border-radius:9999px; padding:3px 10px; font-size:12px; margin-right:6px; color:#b9c2d0; }
+      .btn { background:#1e2a44; border:1px solid #2a3a5c; color:#e7e9ee; padding:8px 12px; border-radius:10px; cursor:pointer;}
+      .row { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+      .footer { position:fixed; left:0; right:0; bottom:0; background:#0b0f19cc; backdrop-filter: blur(6px); border-top:1px solid #223; padding:10px 12px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <img src="/icons/icon-192.png" width="24" height="24" alt="AI"/>
+        <strong>Agente Immobiliare</strong>
+      </div>
+      <div class="row">
+        <button class="btn" id="btnFilters">Filtri</button>
+        <button class="btn" id="btnRefresh">Aggiorna</button>
+      </div>
+    </header>
+    <div class="container">
+      <div class="row" style="margin:8px 0;">
+        <div class="muted" id="status">Pronto</div>
+        <div class="row" style="gap:8px;">
+          <select id="sort">
+            <option value="score">Score</option>
+            <option value="roi">ROI affitto</option>
+            <option value="cap">Cap rate</option>
+            <option value="prezzo">Prezzo</option>
+          </select>
+        </div>
+      </div>
+      <div id="list"></div>
+    </div>
+    <div class="footer">
+      <div class="row">
+        <div class="muted" id="count"></div>
+        <div class="muted">Ambito: <span id="scopeLabel">Milano</span></div>
+      </div>
+    </div>
+    <script>
+      const euro = (n) => n.toLocaleString("it-IT",{style:"currency", currency:"EUR", maximumFractionDigits:0});
+      const pct = (n) => (n*100).toFixed(1) + "%";
+      const cfgKey = "cfg-monolith";
+      const defaultCfg = { scope:"milano", cities:["Milano"], milano_quartieri:["Porta Venezia","Isola","Navigli"], budget_min:80000, budget_max:300000, strategy:"mixed" };
+      let cfg = JSON.parse(localStorage.getItem(cfgKey) || "null") || defaultCfg;
+      const statusEl = document.getElementById("status");
+      const listEl = document.getElementById("list");
+      const countEl = document.getElementById("count");
+      const scopeLabel = document.getElementById("scopeLabel");
+      const sortSel = document.getElementById("sort");
+
+      function render(items){
+        listEl.innerHTML = "";
+        if(!items.length){ listEl.innerHTML = '<div class="card">Nessun risultato con i filtri attuali.</div>'; countEl.textContent="0 risultati"; return; }
+        countEl.textContent = items.length + " risultati";
+        items.forEach(it => {
+          const card = document.createElement("div");
+          card.className="card";
+          card.innerHTML = `
+            <div class="row">
+              <div><div style="font-weight:600">${it.title}</div><div class="muted">${it.city}${it.zone?' · '+it.zone:''}</div></div>
+              <div style="text-align:right"><div style="font-weight:700">${euro(it.price_eur)}</div><div class="muted">${Math.round(it.listing_per_sqm)} €/m²</div></div>
+            </div>
+            <div style="margin-top:8px">
+              <span class="pill">Cap ${pct(it.cap_rate_gross)}</span>
+              <span class="pill">ROI affitto ${pct(it.roi_net_rent)}</span>
+              <span class="pill">ROI flip ${pct(it.roi_flip)}</span>
+              <span class="pill">Score ${it.score.toFixed(2)}</span>
+            </div>`;
+          listEl.appendChild(card);
+        });
+      }
+      function sortItems(items, how){
+        const by = {
+          score:(a,b)=>b.score-a.score,
+          roi:(a,b)=>b.roi_net_rent-a.roi_net_rent,
+          cap:(a,b)=>b.cap_rate_gross-a.cap_rate_gross,
+          prezzo:(a,b)=>a.price_eur-b.price_eur
+        }[how] || ((a,b)=>b.score-a.score);
+        items.sort(by); return items;
+      }
+      async function load(){
+        statusEl.textContent="Caricamento…";
+        scopeLabel.textContent = cfg.scope==="milano"?"Milano":"Italia";
+        const res = await fetch("/api/search",{method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(cfg)});
+        if(!res.ok){ statusEl.textContent="Errore API"; render([]); return; }
+        let data = await res.json();
+        data = sortItems(data, sortSel.value);
+        render(data);
+        statusEl.textContent="Aggiornato";
+      }
+      document.getElementById("btnRefresh").addEventListener("click", load);
+      document.getElementById("btnFilters").addEventListener("click", ()=>{
+        const scope = prompt('Ambito ("milano" o "italia")', cfg.scope) || cfg.scope;
+        cfg.scope = scope==="italia" ? "italia" : "milano";
+        if(cfg.scope==="milano"){
+          const q = prompt("Quartieri Milano (virgole)", (cfg.milano_quartieri||[]).join(", "));
+          cfg.milano_quartieri = q ? q.split(",").map(s=>s.trim()).filter(Boolean) : null;
+          cfg.cities=["Milano"];
+        } else {
+          cfg.cities=["*"]; cfg.milano_quartieri=null;
+        }
+        const min = parseInt(prompt("Budget MIN €", cfg.budget_min)); if(!Number.isNaN(min)) cfg.budget_min=min;
+        const max = parseInt(prompt("Budget MAX €", cfg.budget_max)); if(!Number.isNaN(max)) cfg.budget_max=max;
+        localStorage.setItem(cfgKey, JSON.stringify(cfg)); load();
+      });
+      sortSel.addEventListener("change", load);
+      load();
+    </script>
+  </body>
+</html>
